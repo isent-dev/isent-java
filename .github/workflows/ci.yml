@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ${{ fromJSON((github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch') && '["11","21"]' || '["11"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            ${{ matrix.java }}
+            21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: true
+      - name: Use the leg's Java for the tests
+        run: |
+          mkdir -p ~/.gradle
+          {
+            echo "testJavaVersion=${{ matrix.java }}"
+            echo "org.gradle.java.installations.fromEnv=JAVA_HOME_${{ matrix.java }}_X64"
+          } >> ~/.gradle/gradle.properties
+      - name: Lint, javadoc, tests and coverage
+        run: ./gradlew build --console=plain
+      - name: Assemble locked Java consumer smoke distribution and verify resolved JAR bytes
+        run: |
+          rm -rf isent/build/repo
+          ./gradlew :isent:publishMavenPublicationToLocalRepository --console=plain
+          ci_m2="$RUNNER_TEMP/java-ci-m2"
+          ci_dir="$RUNNER_TEMP/java-ci-consumer"
+          rm -rf "$ci_m2" "$ci_dir"
+          mkdir -p "$ci_dir/src/main/java" "$ci_dir/gradle"
+          IFS=$'\t' read -r coord_group coord_artifact coord_ver pom_sha jar_sha mod_sha < <(
+            python3 - "$ci_m2" <<'PY'
+          import hashlib, json, pathlib, shutil, sys, xml.etree.ElementTree as ET
+          ci_m2 = pathlib.Path(sys.argv[1])
+          repo = pathlib.Path("isent/build/repo")
+          mods = list(repo.rglob("*.module"))
+          poms = list(repo.rglob("*.pom"))
+          jars = [p for p in repo.rglob("*.jar") if not p.name.endswith(("-sources.jar", "-javadoc.jar"))]
+          if len(mods) != 1 or len(poms) != 1 or len(jars) != 1:
+              raise SystemExit(f"Unexpected staged publication files: {mods=} {poms=} {jars=}")
+          mod_src, pom_src, jar_src = mods[0], poms[0], jars[0]
+          mod_data = json.loads(mod_src.read_text(encoding="utf-8"))
+          comp = mod_data["component"]
+          group, artifact, pub_ver = comp["group"], comp["module"], comp["version"]
+          pom_root = ET.fromstring(pom_src.read_text(encoding="utf-8"))
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          if (pom_root.findtext("m:groupId", namespaces=ns) != group or pom_root.findtext("m:artifactId", namespaces=ns) != artifact or pom_root.findtext("m:version", namespaces=ns) != pub_ver):
+              raise SystemExit("POM coordinates do not match Gradle module metadata")
+          ver = pub_ver[:-9] if pub_ver.endswith("-SNAPSHOT") else pub_ver
+          dest_dir = ci_m2 / pathlib.Path(*group.split(".")) / artifact / ver
+          dest_dir.mkdir(parents=True, exist_ok=True)
+          pom_dst, mod_dst, jar_dst = dest_dir / f"{artifact}-{ver}.pom", dest_dir / f"{artifact}-{ver}.module", dest_dir / f"{artifact}-{ver}.jar"
+          shutil.copyfile(jar_src, jar_dst)
+          if ver == pub_ver:
+              shutil.copyfile(pom_src, pom_dst)
+              shutil.copyfile(mod_src, mod_dst)
+          else:
+              snap_stem = jar_src.name[:-4]
+              pom_dst.write_text(pom_src.read_text(encoding="utf-8").replace(f"<version>{pub_ver}</version>", f"<version>{ver}</version>", 1), encoding="utf-8")
+              mod_data["component"]["version"] = ver
+              for variant in mod_data.get("variants", []):
+                  for entry in variant.get("files", []):
+                      for key in ("name", "url"):
+                          if isinstance(entry.get(key), str):
+                              entry[key] = entry[key].replace(snap_stem, f"{artifact}-{ver}").replace(pub_ver, ver)
+              mod_dst.write_text(json.dumps(mod_data, indent=2) + "\n", encoding="utf-8")
+          sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+          print(f"{group}\t{artifact}\t{ver}\t{sha(pom_dst)}\t{sha(jar_dst)}\t{sha(mod_dst)}")
+          PY
+          )
+          cp -R smoke/src/main/java/. "$ci_dir/src/main/java/"
+          cp scripts/release/java-smoke/settings.gradle.kts "$ci_dir/settings.gradle.kts"
+          cp scripts/release/java-smoke/gradle.properties "$ci_dir/gradle.properties"
+          cp scripts/release/java-smoke/build.gradle.kts "$ci_dir/build.gradle.kts"
+          {
+            grep '^#' scripts/release/java-smoke/gradle.lockfile
+            {
+              grep -v '^#' scripts/release/java-smoke/gradle.lockfile | grep -v '^empty='
+              echo "${coord_group}:${coord_artifact}:${coord_ver}=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath"
+            } | LC_ALL=C sort
+            grep '^empty=' scripts/release/java-smoke/gradle.lockfile
+          } > "$ci_dir/gradle.lockfile"
+          awk -v grp="$coord_group" -v art="$coord_artifact" -v ver="$coord_ver" -v pom="$pom_sha" -v jar="$jar_sha" -v mod="$mod_sha" '
+            /<\/components>/ {
+              print "      <component group=\"" grp "\" name=\"" art "\" version=\"" ver "\">"
+              print "         <artifact name=\"" art "-" ver ".jar\">"
+              print "            <sha256 value=\"" jar "\" origin=\"Verified CI staging build\"/>"
+              print "         </artifact>"
+              print "         <artifact name=\"" art "-" ver ".module\">"
+              print "            <sha256 value=\"" mod "\" origin=\"Verified CI staging build\"/>"
+              print "         </artifact>"
+              print "         <artifact name=\"" art "-" ver ".pom\">"
+              print "            <sha256 value=\"" pom "\" origin=\"Verified CI staging build\"/>"
+              print "         </artifact>"
+              print "      </component>"
+            }
+            { print }
+          ' scripts/release/java-smoke/gradle/verification-metadata.xml > "$ci_dir/gradle/verification-metadata.xml"
+          ./gradlew -p "$ci_dir" installDist -PisentVerifiedM2="$ci_m2" -PisentVersion="$coord_ver" --dependency-verification=strict --console=plain
+          printf '%s  %s\n' "$jar_sha" "$ci_dir/build/install/smoke/lib/${coord_artifact}-${coord_ver}.jar" > "$RUNNER_TEMP/java-ci-jars.sha256"
+          awk -v lib="$ci_dir/build/install/smoke/lib" '
+            /<artifact name="jackson-[^"]+\.jar">/ { sub(/.*name="/, ""); sub(/".*/, ""); jar_name = $0; next }
+            jar_name != "" && /<sha256 value="/ { sub(/.*value="/, ""); sub(/".*/, ""); print $0 "  " lib "/" jar_name; jar_name = "" }
+          ' scripts/release/java-smoke/gradle/verification-metadata.xml >> "$RUNNER_TEMP/java-ci-jars.sha256"
+          test "$(wc -l < "$RUNNER_TEMP/java-ci-jars.sha256" | tr -d ' ')" = "4"
+          sha256sum --check --strict "$RUNNER_TEMP/java-ci-jars.sha256"
+          ISENT_API_KEY="" JAVA_HOME="$JAVA_HOME_${{ matrix.java }}_X64" "$ci_dir/build/install/smoke/bin/smoke"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: tests/contract/prism/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Contract tests against a Prism mock
+        run: |
+          (cd tests/contract/prism && bun install --frozen-lockfile --ignore-scripts)
+          tests/contract/prism/node_modules/.bin/prism mock -h 127.0.0.1 -p 4010 openapi/isent.openapi.json > prism.log 2>&1 &
+          for _ in $(seq 1 90); do grep -q "Prism is listening" prism.log && break; sleep 1; done
+          grep -q "Prism is listening" prism.log || { cat prism.log; exit 1; }
+          ISENT_CONTRACT_URL=http://127.0.0.1:4010 ./gradlew :isent:contractTest --console=plain
+          passed=$(grep -ho 'tests="[0-9]*"' isent/build/test-results/contractTest/*.xml | grep -o '[0-9]*')
+          echo "$passed contract scenarios passed"
+          if [ "$passed" -eq 0 ]; then echo "::error::No contract scenario ran"; exit 1; fi
+      - name: Unit and contract tests on the oldest supported Jackson
+        run: |
+          ISENT_CONTRACT_URL=http://127.0.0.1:4010 ./gradlew :isent:test :isent:contractTest -PjacksonVersion=2.15.4 --console=plain
