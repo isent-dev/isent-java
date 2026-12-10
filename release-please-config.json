@@ -6,7 +6,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
-      "package-name": "dev.isent:isent",
+      "package-name": "isent",
       "extra-files": [
         {
           "type": "generic",
