@@ -1,0 +1,189 @@
+package dev.isent.webhooks;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.isent.models.EmailTag;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/** {@code email.failed}: could not be sent. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+public final class EmailFailedEvent extends WebhookEvent {
+  @JsonProperty("data")
+  private final Data data;
+
+  @JsonCreator
+  EmailFailedEvent(
+      @JsonProperty("type") String type,
+      @JsonProperty("created_at") Instant createdAt,
+      @JsonProperty("data") Data data) {
+    super(type, createdAt);
+    this.data = data;
+  }
+
+  /**
+   * The event's payload.
+   *
+   * @return the payload
+   */
+  public Data data() {
+    return data;
+  }
+
+  @Override
+  public boolean equals(Object o) {
+    if (this == o) {
+      return true;
+    }
+    if (o == null || getClass() != o.getClass()) {
+      return false;
+    }
+    EmailFailedEvent that = (EmailFailedEvent) o;
+    return Objects.equals(type(), that.type())
+        && Objects.equals(createdAt(), that.createdAt())
+        && Objects.equals(data, that.data);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hash(type(), createdAt(), data);
+  }
+
+  @Override
+  public String toString() {
+    return "EmailFailedEvent{type="
+        + type()
+        + ", createdAt="
+        + createdAt()
+        + ", data="
+        + data
+        + "}";
+  }
+
+  /** The payload of {@code email.failed}. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public static final class Data extends EmailEventData {
+    @JsonProperty("reason")
+    private final String reason;
+
+    @JsonProperty("event")
+    private final Rejection event;
+
+    @JsonCreator
+    Data(
+        @JsonProperty("email_id") String emailId,
+        @JsonProperty("from") String from,
+        @JsonProperty("to") List<String> to,
+        @JsonProperty("subject") String subject,
+        @JsonProperty("tags") List<EmailTag> tags,
+        @JsonProperty("broadcast_id") String broadcastId,
+        @JsonProperty("created_at") Instant createdAt,
+        @JsonProperty("reason") String reason,
+        @JsonProperty("event") Rejection event) {
+      super(emailId, from, to, subject, tags, broadcastId, createdAt);
+      this.reason = reason;
+      this.event = event;
+    }
+
+    /**
+     * Why the transport refused it.
+     *
+     * @return the value, or empty when there is none
+     */
+    public Optional<String> reason() {
+      return Optional.ofNullable(reason);
+    }
+
+    /**
+     * The rejection report.
+     *
+     * @return the value, or empty when there is none
+     */
+    public Optional<Rejection> event() {
+      return Optional.ofNullable(event);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+      if (!super.equals(o)) {
+        return false;
+      }
+      Data that = (Data) o;
+      return Objects.equals(reason, that.reason) && Objects.equals(event, that.event);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(super.hashCode(), reason, event);
+    }
+
+    @Override
+    public String toString() {
+      return "Data{emailId="
+          + emailId()
+          + ", from="
+          + from()
+          + ", to="
+          + to()
+          + ", subject="
+          + subject()
+          + ", tags="
+          + tags()
+          + ", broadcastId="
+          + broadcastId().orElse(null)
+          + ", createdAt="
+          + createdAt()
+          + ", reason="
+          + reason
+          + ", event="
+          + event
+          + "}";
+    }
+  }
+
+  /** The rejection report. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public static final class Rejection {
+    @JsonProperty("reason")
+    private final String reason;
+
+    @JsonCreator
+    Rejection(@JsonProperty("reason") String reason) {
+      this.reason = reason;
+    }
+
+    /**
+     * The reason.
+     *
+     * @return the value, or empty when there is none
+     */
+    public Optional<String> reason() {
+      return Optional.ofNullable(reason);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+      if (this == o) {
+        return true;
+      }
+      if (o == null || getClass() != o.getClass()) {
+        return false;
+      }
+      Rejection that = (Rejection) o;
+      return Objects.equals(reason, that.reason);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hashCode(reason);
+    }
+
+    @Override
+    public String toString() {
+      return "Rejection{reason=" + reason + "}";
+    }
+  }
+}

@@ -1,0 +1,48 @@
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      all:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "gradle"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.junit*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.assertj*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.fasterxml.jackson*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.springframework.boot*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: gradle
+    directory: "/scripts/release/java-smoke"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      all:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "com.fasterxml.jackson*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: bun
+    directory: "/tests/contract/prism"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      all:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      all:
+        patterns: ["*"]

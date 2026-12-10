@@ -1,0 +1,6 @@
+.gradle/
+build/
+*/build/
+prism.log
+tests/contract/prism/node_modules/
+.DS_Store

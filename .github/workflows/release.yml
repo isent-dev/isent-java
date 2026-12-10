@@ -1,0 +1,242 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Re-run build & publish for the checked-out vX.Y.Z tag (must be on main).
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release-java
+  cancel-in-progress: false
+
+jobs:
+  check-ref:
+    name: Check release ref
+    if: ${{ github.repository == 'isent-dev/isent-java' && (github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.check.outputs.mode }}
+      version: ${{ steps.check.outputs.version }}
+      release_sha: ${{ steps.check.outputs.release_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authorize exact ref and target commit
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ] || [ "$INPUT_PUBLISH" != "true" ]; then
+            if [ "$REF" != "refs/heads/main" ]; then
+              echo "::error title=Release refused::Release PR automation must run on exact refs/heads/main (got $REF)."
+              exit 1
+            fi
+            printf 'mode=release-please\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags origin "$SHA"
+          git show "$SHA:.release-please-manifest.json" > "$RUNNER_TEMP/tag-manifest.json"
+          node scripts/release/guard.mjs release-tag java "$REF" "$SHA" --manifest "$RUNNER_TEMP/tag-manifest.json"
+          version="${REF#refs/tags/v}"
+          node scripts/release/guard.mjs version semver "$version"
+          printf 'mode=publish\nversion=%s\nrelease_sha=%s\n' "$version" "$SHA" >> "$GITHUB_OUTPUT"
+
+  release-please:
+    name: Release Please
+    needs: check-ref
+    if: needs.check-ref.outputs.mode == 'release-please' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      version: ${{ steps.rp.outputs.version }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+      sha: ${{ steps.rp.outputs.sha }}
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: rp
+        with:
+          target-branch: main
+          token: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build:
+    name: Build Java Maven artifacts
+    needs: [check-ref, release-please]
+    if: ${{ always() && !cancelled() && github.event.repository.visibility == 'public' && ((needs.release-please.result == 'success' && needs.release-please.outputs.release_created == 'true') || (needs.check-ref.result == 'success' && needs.check-ref.outputs.mode == 'publish')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.sha || needs.check-ref.outputs.release_sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: true
+      - name: Stage unsigned Maven publications locally
+        run: |
+          if grep -nE '^\s*version\s*=\s*".*-SNAPSHOT"' build.gradle.kts; then
+            echo "::error::build.gradle.kts still has a -SNAPSHOT version"; exit 1
+          fi
+          ./gradlew --no-daemon publishAllPublicationsToLocalRepository
+          mkdir -p "$RUNNER_TEMP/maven-repo"
+          cp -R isent/build/repo/. "$RUNNER_TEMP/maven-repo/"
+          cp -R isent-spring-boot-starter/build/repo/. "$RUNNER_TEMP/maven-repo/"
+          find "$RUNNER_TEMP/maven-repo" -name 'maven-metadata*' -delete
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java-release-repo
+          path: ${{ runner.temp }}/maven-repo
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Java -> Maven Central
+    needs: [check-ref, release-please, build]
+    if: ${{ always() && !cancelled() && github.event.repository.visibility == 'public' && needs.build.result == 'success' && ((needs.release-please.result == 'success' && needs.release-please.outputs.release_created == 'true') || (needs.check-ref.result == 'success' && needs.check-ref.outputs.mode == 'publish')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment:
+      name: release
+      url: https://central.sonatype.com/artifact/dev.isent/isent
+    permissions:
+      contents: read
+    # No Java compiler or Gradle task executes in this job: artifacts were built in build without secrets.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.sha || needs.check-ref.outputs.release_sha }}
+          sparse-checkout: |
+            scripts/release
+            .release-please-manifest.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: java-release-repo
+          path: ${{ runner.temp }}/maven-repo
+      - name: Check the secrets
+        env:
+          CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          for name in CENTRAL_USERNAME CENTRAL_PASSWORD SIGNING_KEY SIGNING_PASSWORD; do
+            val=$(printenv "$name" || true)
+            if [ -z "$val" ]; then echo "::error::Missing secret for $name"; exit 1; fi
+          done
+      - name: Already on Maven Central?
+        id: registry
+        env:
+          SIGNING_KEY: ${{ vars.MAVEN_SIGNING_PUBLIC_KEY || secrets.GPG_PRIVATE_KEY }}
+        run: |
+          version=$(jq -r '.["."]' "$GITHUB_WORKSPACE/.release-please-manifest.json")
+          node "$GITHUB_WORKSPACE/scripts/release/guard.mjs" version semver "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          node "$GITHUB_WORKSPACE/scripts/release/registry.mjs" maven --version "$version"
+      - name: Sign and upload missing staged artifacts
+        if: steps.registry.outputs.published != 'true'
+        env:
+          MAVEN_VERSION: ${{ steps.registry.outputs.version }}
+          MISSING_ARTIFACTS: ${{ steps.registry.outputs.missing }}
+          CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$MISSING_ARTIFACTS" ]; then
+            echo "::error::Maven Central reported published != true, but missing artifact list is empty."
+            exit 1
+          fi
+          repo="$RUNNER_TEMP/maven-repo"
+          upload_root="$RUNNER_TEMP/maven-upload-repo"
+          rm -rf "$upload_root"
+          mkdir -p "$upload_root/dev/isent"
+          OLD_IFS="$IFS"
+          IFS=','
+          for artifact in $MISSING_ARTIFACTS; do
+            case "$artifact" in
+              isent|isent-spring-boot-starter) ;;
+              *)
+                echo "::error::Unexpected Maven artifact coordinate '$artifact' in missing list."
+                exit 1
+                ;;
+            esac
+            src_dir="$repo/dev/isent/$artifact/$MAVEN_VERSION"
+            if [ ! -d "$src_dir" ]; then
+              echo "::error::Staged directory $src_dir does not exist for missing coordinate $artifact."
+              exit 1
+            fi
+            mkdir -p "$upload_root/dev/isent/$artifact"
+            cp -R "$src_dir" "$upload_root/dev/isent/$artifact/$MAVEN_VERSION"
+          done
+          IFS="$OLD_IFS"
+          gnupg="$RUNNER_TEMP/gnupg"
+          mkdir -p "$gnupg"
+          chmod 700 "$gnupg"
+          trap 'rm -rf "$gnupg"' EXIT
+          export GNUPGHOME="$gnupg"
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          sign_list="$RUNNER_TEMP/maven-sign-files"
+          find "$upload_root" -type f \( -name '*.jar' -o -name '*.pom' -o -name '*.module' \) > "$sign_list"
+          while IFS= read -r file; do
+            printf '%s' "$SIGNING_PASSWORD" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign "$file"
+          done < "$sign_list"
+          auth=$(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)
+          echo "::add-mask::$auth"
+          upload_list="$RUNNER_TEMP/maven-upload-files"
+          find "$upload_root" -type f | LC_ALL=C sort > "$upload_list"
+          base="https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2"
+          while IFS= read -r file; do
+            rel="${file#"$upload_root"/}"
+            printf 'header = "Authorization: Bearer %s"\n' "$auth" | \
+              curl --config - --fail-with-body --silent --show-error --max-time 180 -T "$file" "$base/$rel"
+          done < "$upload_list"
+      - name: Hand the deployment to the Central Portal
+        if: steps.registry.outputs.published != 'true'
+        env:
+          CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          auth=$(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)
+          echo "::add-mask::$auth"
+          printf 'header = "Authorization: Bearer %s"\n' "$auth" | \
+            curl --config - --fail-with-body --silent --show-error --max-time 300 -X POST \
+              "https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/dev.isent?publishing_type=automatic"
+      - name: Wait for Maven Central to serve both signed coordinates
+        if: steps.registry.outputs.published != 'true'
+        env:
+          MAVEN_VERSION: ${{ steps.registry.outputs.version }}
+          SIGNING_KEY: ${{ vars.MAVEN_SIGNING_PUBLIC_KEY || secrets.GPG_PRIVATE_KEY }}
+        run: |
+          node "$GITHUB_WORKSPACE/scripts/release/registry.mjs" maven --version "$MAVEN_VERSION" --wait 1200 --require-published
