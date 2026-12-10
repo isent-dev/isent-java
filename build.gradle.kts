@@ -8,7 +8,7 @@ val lintJava = JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_17)
 
 allprojects {
     group = "dev.isent"
-    version = "0.1.0-SNAPSHOT" // x-release-please-version
+    version = "1.0.0" // x-release-please-version
 }
 
 subprojects {
