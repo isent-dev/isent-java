@@ -6,7 +6,6 @@
 ### Bug Fixes
 
 * **events:** Expose partial automation acceptance ([ea56caf](https://github.com/isent-dev/isent-java/commit/ea56caf39b1b9f261ebe4cc960c889c912ca7f15))
-* **events:** Expose partial automation acceptance ([06bacba](https://github.com/isent-dev/isent-java/commit/06bacbaf2453ad2b40acd470cf431073c731d0a8))
 
 ## [1.0.0](https://github.com/isent-dev/isent-java/compare/v0.1.0-SNAPSHOT...v1.0.0) (2026-12-10)
 
