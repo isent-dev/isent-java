@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/isent-dev/isent-java/compare/v1.1.0...v1.2.0) (2026-12-15)
+
+
+### Features
+
+* support inline email attachments ([#8](https://github.com/isent-dev/isent-java/issues/8)) ([8d8bb9c](https://github.com/isent-dev/isent-java/commit/8d8bb9cd3d7ce76bf35b0b4c9929564e428c1b1a))
+
 ## [1.1.0](https://github.com/isent-dev/isent-java/compare/v1.0.1...v1.1.0) (2026-12-15)
 
 
