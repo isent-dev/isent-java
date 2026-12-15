@@ -5,9 +5,11 @@ import dev.isent.models.Email;
 import dev.isent.models.EmailDetail;
 import dev.isent.models.ListParams;
 import dev.isent.models.Page;
+import dev.isent.models.SandboxEmail;
 import dev.isent.models.SendBatchResponse;
 import dev.isent.models.SendEmailParams;
 import dev.isent.models.SendEmailResponse;
+import dev.isent.models.SimulateEmailParams;
 import dev.isent.models.UpdateEmailParams;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -57,6 +59,24 @@ public final class EmailServiceAsync {
             .idempotent()
             .prepare((http, timeout) -> resolve(params, http, timeout)),
         options);
+  }
+
+  /** Preview an email and a simulated webhook using a test-mode key, without sending. */
+  public CompletableFuture<SandboxEmail> simulate(SimulateEmailParams params) {
+    return simulate(params, null);
+  }
+
+  /**
+   * Preview an email and a simulated webhook without delivery. {@code POST /sandbox/emails}. The
+   * test-mode key must have no domain restriction.
+   *
+   * @param params the sender, recipients, content and event
+   * @param options per-call options, or null
+   * @return a future of the rendered email and unsigned event
+   */
+  public CompletableFuture<SandboxEmail> simulate(
+      SimulateEmailParams params, RequestOptions options) {
+    return core.execute(Call.post("/sandbox/emails", SandboxEmail.class).body(params), options);
   }
 
   /**

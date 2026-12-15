@@ -21,9 +21,11 @@ import dev.isent.models.DefaultSubscription;
 import dev.isent.models.ListContactsParams;
 import dev.isent.models.ListParams;
 import dev.isent.models.ListSuppressionsParams;
+import dev.isent.models.SandboxEventType;
 import dev.isent.models.SendBroadcastParams;
 import dev.isent.models.SendEmailParams;
 import dev.isent.models.SendEventParams;
+import dev.isent.models.SimulateEmailParams;
 import dev.isent.models.SuppressionReason;
 import dev.isent.models.TemplateVariable;
 import dev.isent.models.TemplateVariableType;
@@ -139,6 +141,14 @@ class OperationsTest {
       "{\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Hi\",\"html\":\"<p>Hi</p>\"}";
 
   static Stream<Arguments> cases() {
+    SimulateEmailParams simulation =
+        SimulateEmailParams.builder()
+            .from("sender@example.com")
+            .to("recipient@example.com")
+            .subject("Hi")
+            .text("Hello")
+            .event(SandboxEventType.RECEIVED)
+            .build();
     ListParams page = ListParams.builder().limit(10).after("x_1").build();
     CreateDomainParams createDomain =
         CreateDomainParams.builder()
@@ -222,6 +232,14 @@ class OperationsTest {
 
     return Stream.of(
             op(
+                "emails.simulate",
+                c -> c.emails().simulate(simulation),
+                a -> a.emails().simulate(simulation),
+                "POST",
+                "/v1/sandbox/emails",
+                null,
+                "{\"from\":\"sender@example.com\",\"to\":[\"recipient@example.com\"],\"subject\":\"Hi\",\"text\":\"Hello\",\"event\":\"email.received\"}"),
+            op(
                 "emails.send",
                 c -> c.emails().send(EMAIL),
                 a -> a.emails().send(EMAIL),
@@ -257,6 +275,24 @@ class OperationsTest {
                 a -> a.emails().get("em_1"),
                 "GET",
                 "/v1/emails/em_1"),
+            op(
+                "receivedEmails.list",
+                c -> c.receivedEmails().list(),
+                a -> a.receivedEmails().list(),
+                "GET",
+                "/v1/received-emails"),
+            op(
+                "receivedEmails.get",
+                c -> c.receivedEmails().get("em_1/?"),
+                a -> a.receivedEmails().get("em_1/?"),
+                "GET",
+                "/v1/received-emails/em_1%2F%3F"),
+            op(
+                "receivedEmails.attachments.download",
+                c -> c.receivedEmails().attachments().download("em_1/", "att_1#?"),
+                a -> a.receivedEmails().attachments().download("em_1/", "att_1#?"),
+                "GET",
+                "/v1/received-emails/em_1%2F/attachments/att_1%23%3F"),
             op(
                 "emails.update",
                 c ->
@@ -693,7 +729,11 @@ class OperationsTest {
       assertThat(request.header("content-type")).isEqualTo("application/json");
     }
     assertThat(request.header("authorization")).isEqualTo("Bearer is_test_key");
-    assertThat(request.header("accept")).isEqualTo("application/json");
+    assertThat(request.header("accept"))
+        .isEqualTo(
+            c.operation.equals("receivedEmails.attachments.download")
+                ? "application/octet-stream"
+                : "application/json");
     assertThat(request.header("user-agent")).isEqualTo("isent-java/" + IsentClient.VERSION);
     boolean idempotent =
         c.operation.equals("emails.send")

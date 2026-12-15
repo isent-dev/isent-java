@@ -142,6 +142,10 @@ final class Spec {
         ObjectNode object = NODES.objectNode();
         java.util.Set<Map.Entry<String, JsonNode>> properties = s.path("properties").properties();
         if (properties.isEmpty()) {
+          if (s.path("additionalProperties").isObject()) {
+            object.set("Custom-Key", sample(s.path("additionalProperties"), enumIndex));
+            return object;
+          }
           object.put("plan_tier", "pro");
           object.put("Custom-Key", 1);
           return object;

@@ -5,9 +5,11 @@ import dev.isent.models.Email;
 import dev.isent.models.EmailDetail;
 import dev.isent.models.ListParams;
 import dev.isent.models.Page;
+import dev.isent.models.SandboxEmail;
 import dev.isent.models.SendBatchResponse;
 import dev.isent.models.SendEmailParams;
 import dev.isent.models.SendEmailResponse;
+import dev.isent.models.SimulateEmailParams;
 import dev.isent.models.UpdateEmailParams;
 import java.util.List;
 
@@ -44,6 +46,23 @@ public final class EmailService {
    */
   public SendEmailResponse send(SendEmailParams params, RequestOptions options) {
     return HttpCore.await(async.send(params, options));
+  }
+
+  /** Preview an email and a simulated webhook using a test-mode key, without sending. */
+  public SandboxEmail simulate(SimulateEmailParams params) {
+    return simulate(params, null);
+  }
+
+  /**
+   * Preview an email and a simulated webhook without delivery. {@code POST /sandbox/emails}. The
+   * test-mode key must have no domain restriction.
+   *
+   * @param params the sender, recipients, content and event
+   * @param options per-call options, or null
+   * @return the rendered email and unsigned event
+   */
+  public SandboxEmail simulate(SimulateEmailParams params, RequestOptions options) {
+    return HttpCore.await(async.simulate(params, options));
   }
 
   /**

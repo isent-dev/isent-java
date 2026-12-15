@@ -34,6 +34,7 @@ class SpecCoverageTest {
         .fieldNames()
         .forEachRemaining(name -> {
           if (!name.equals("ApiError")
+              && !name.equals("AttachmentDownload")
               && !name.equals("SendEmailRequest")
               && !name.equals("WebhookEvent")) {
             names.add(name);
@@ -104,6 +105,22 @@ class SpecCoverageTest {
   }
 
   @Test
+  void attachmentDownloadIsBinary() {
+    JsonNode response =
+        Spec.SPEC
+            .path("paths")
+            .path("/received-emails/{id}/attachments/{attachment_id}")
+            .path("get")
+            .path("responses")
+            .path("200")
+            .path("content")
+            .path("application/octet-stream")
+            .path("schema");
+    assertThat(response.path("$ref").asText()).isEqualTo("#/components/schemas/AttachmentDownload");
+    assertThat(Spec.resolve(response).path("format").asText()).isEqualTo("binary");
+  }
+
+  @Test
   void everyWebhookEventIsTyped() throws Exception {
     List<String> spec = new ArrayList<>();
     Spec.SPEC.path("webhooks").fieldNames().forEachRemaining(spec::add);
@@ -132,7 +149,7 @@ class SpecCoverageTest {
   @Test
   void everyOperationIsOnBothClients() throws Exception {
     List<Map.Entry<String, JsonNode>> operations = Spec.operations();
-    assertThat(operations).hasSize(60);
+    assertThat(operations).hasSize(64);
     List<String> missing = new ArrayList<>();
     for (Map.Entry<String, JsonNode> operation : operations) {
       for (Class<?> client : new Class<?>[] {IsentClient.class, IsentAsyncClient.class}) {
@@ -175,6 +192,7 @@ class SpecCoverageTest {
           Map.entry("domains.create", "CreateDomainParams"),
           Map.entry("domains.update", "UpdateDomainParams"),
           Map.entry("emails.send", "SendEmailParams"),
+          Map.entry("emails.simulate", "SimulateEmailParams"),
           Map.entry("emails.batch", "BatchEmailParams"),
           Map.entry("emails.update", "UpdateEmailParams"),
           Map.entry("events.send", "SendEventParams"),
@@ -194,6 +212,7 @@ class SpecCoverageTest {
   static final Map<String, String> QUERIES =
       Map.of(
           "emails.list", "ListParams",
+          "receivedEmails.list", "ListReceivedEmailsParams",
           "contacts.list", "ListContactsParams",
           "broadcasts.list", "ListParams",
           "suppressions.list", "ListSuppressionsParams",

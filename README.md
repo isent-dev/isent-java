@@ -74,8 +74,9 @@ client.domains().list(RequestOptions.builder()
 
 ### Resources
 
-`client.emails()`, `domains()`, `apiKeys()`, `contacts()` (and `contacts().topics()`), `segments()` (and
-`segments().contacts()`), `topics()`, `broadcasts()`, `templates()`, `events()`, `webhooks()` (and
+`client.emails()`, `receivedEmails()` (and `receivedEmails().attachments()`), `domains()`, `apiKeys()`, `contacts()`
+(and `contacts().topics()`), `segments()` (and `segments().contacts()`), `topics()`, `broadcasts()`, `templates()`,
+`events()`, `webhooks()` (and
 `webhooks().deliveries()`) and `suppressions()`: one method per operation of the API (`emails.send` is
 `emails().send(...)`, `webhooks.rotateSecret` is `webhooks().rotateSecret(id)`).
 
@@ -182,6 +183,46 @@ List<Email> recent = client.emails().iterate().stream().limit(500).collect(Colle
 
 client.async().contacts().iterate().forEach(contact -> System.out.println(contact.email())); // CompletableFuture<Void>
 ```
+
+## Simulate an email
+
+Use a test-mode key without a domain restriction. The sandbox renders a preview and returns one unsigned example
+event. It stores no message, sends no mail or webhook, and consumes no email quota.
+
+```java
+SandboxEmail example = testClient.emails().simulate(SimulateEmailParams.builder()
+    .from("sender@example.com")
+    .to("recipient@example.com")
+    .subject("Welcome")
+    .text("Thanks for signing up.")
+    .event(SandboxEventType.DELIVERED)
+    .build());
+String subject = example.preview().subject();
+Map<String, Object> data = example.event().data();
+```
+
+## Received mail
+
+Reading inbound messages requires a live full-access API key. Filter with `recipient` (the envelope address),
+`domainId` or `query` (sender, subject, or plain-text body). Both `list` and `iterate` support those filters.
+
+```java
+Page<ReceivedEmail> page = client.receivedEmails().list(
+    ListReceivedEmailsParams.builder().recipient("support@example.com").limit(10).build());
+for (ReceivedEmail summary : page.data()) {
+  ReceivedEmailDetail message = client.receivedEmails().get(summary.id());
+  for (ReceivedEmailAttachment file : message.attachments()) {
+    if (file.available() && file.id().isPresent()) {
+      AttachmentDownload download = client.receivedEmails().attachments()
+          .download(message.id(), file.id().get());
+      byte[] bytes = download.bytes();
+    }
+  }
+}
+```
+
+Downloads are buffered in memory. Treat incoming HTML, file content and filenames as untrusted. A file can expire
+between reading the message and downloading it, so handle `IsentException` as for other API calls.
 
 ## Attachments
 
