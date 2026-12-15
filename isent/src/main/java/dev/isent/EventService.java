@@ -12,8 +12,9 @@ public final class EventService {
   }
 
   /**
-   * Sends an event, which starts the automations listening for it. Idempotent: an Idempotency-Key
-   * (UUID v7) is sent for you unless the call sets one. {@code POST /events}.
+   * Starts matching automations. A partial 202 sets {@code limitReached}. If all matching runs are
+   * blocked the API returns 429 {@code monthly_quota_exceeded}. An Idempotency-Key (UUID v7) is
+   * sent for you unless the call sets one. {@code POST /events}.
    *
    * @param params the event
    * @return the result
@@ -24,8 +25,9 @@ public final class EventService {
   }
 
   /**
-   * Sends an event, which starts the automations listening for it. Idempotent: an Idempotency-Key
-   * (UUID v7) is sent for you unless the call sets one. {@code POST /events}.
+   * Starts matching automations. A partial 202 sets {@code limitReached}. If all matching runs are
+   * blocked the API returns 429 {@code monthly_quota_exceeded}. An Idempotency-Key (UUID v7) is
+   * sent for you unless the call sets one. {@code POST /events}.
    *
    * @param params the event
    * @param options per-call options, or null
