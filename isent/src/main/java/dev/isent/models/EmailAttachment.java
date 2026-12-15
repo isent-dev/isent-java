@@ -2,8 +2,10 @@ package dev.isent.models;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Objects;
+import java.util.Optional;
 
 /** An attachment's metadata (the content is not returned). */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -14,16 +16,26 @@ public final class EmailAttachment {
   @JsonProperty("contentType")
   private final String contentType;
 
+  @JsonProperty("content_id")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private final String contentId;
+
   @JsonProperty("size")
   private final long size;
+
+  EmailAttachment(String filename, String contentType, Long size) {
+    this(filename, contentType, size, null);
+  }
 
   @JsonCreator
   EmailAttachment(
       @JsonProperty("filename") String filename,
       @JsonProperty("contentType") String contentType,
-      @JsonProperty("size") Long size) {
+      @JsonProperty("size") Long size,
+      @JsonProperty("content_id") String contentId) {
     this.filename = filename;
     this.contentType = contentType;
+    this.contentId = contentId;
     this.size = size == null ? 0L : size;
   }
 
@@ -43,6 +55,11 @@ public final class EmailAttachment {
    */
   public String contentType() {
     return contentType;
+  }
+
+  /** The bare inline content ID, if supplied when sending. */
+  public Optional<String> contentId() {
+    return Optional.ofNullable(contentId);
   }
 
   /**
@@ -65,12 +82,13 @@ public final class EmailAttachment {
     EmailAttachment that = (EmailAttachment) o;
     return Objects.equals(filename, that.filename)
         && Objects.equals(contentType, that.contentType)
+        && Objects.equals(contentId, that.contentId)
         && size == that.size;
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(filename, contentType, size);
+    return Objects.hash(filename, contentType, size, contentId);
   }
 
   @Override
@@ -79,6 +97,7 @@ public final class EmailAttachment {
         + filename
         + ", contentType="
         + contentType
+        + (contentId == null ? "" : ", contentId=" + contentId)
         + ", size="
         + size
         + "}";

@@ -77,6 +77,7 @@ public final class Attachment {
   private final Kind kind;
   private final String filename;
   private final String contentType;
+  private final String contentId;
   private final String content;
   private final Path path;
   private final InputStream stream;
@@ -91,7 +92,7 @@ public final class Attachment {
       Path path,
       InputStream stream,
       URI url) {
-    this(kind, filename, contentType, content, path, stream, url, false);
+    this(kind, filename, contentType, content, path, stream, url, false, null);
   }
 
   private Attachment(
@@ -102,10 +103,12 @@ public final class Attachment {
       Path path,
       InputStream stream,
       URI url,
-      boolean urlDerivedFilename) {
+      boolean urlDerivedFilename,
+      String contentId) {
     this.kind = kind;
     this.filename = filename;
     this.contentType = contentType;
+    this.contentId = contentId;
     this.content = content;
     this.path = path;
     this.stream = stream;
@@ -215,7 +218,7 @@ public final class Attachment {
           "The attachment URL " + shownUrl(url) + " is not an absolute http or https URL.", null);
     }
     String derived = urlFilename(url);
-    return new Attachment(Kind.URL, derived, null, null, null, null, url, derived != null);
+    return new Attachment(Kind.URL, derived, null, null, null, null, url, derived != null, null);
   }
 
   /**
@@ -226,7 +229,7 @@ public final class Attachment {
    */
   public Attachment withFilename(String filename) {
     return new Attachment(
-        kind, requireFilename(filename), contentType, content, path, stream, url, false);
+        kind, requireFilename(filename), contentType, content, path, stream, url, false, contentId);
   }
 
   /**
@@ -237,7 +240,20 @@ public final class Attachment {
    */
   public Attachment withContentType(String contentType) {
     return new Attachment(
-        kind, filename, contentType, content, path, stream, url, urlDerivedFilename);
+        kind, filename, contentType, content, path, stream, url, urlDerivedFilename, contentId);
+  }
+
+  /**
+   * Mark this attachment for inline use in HTML, for example {@code src="cid:logo"}. Use a bare ID
+   * such as {@code logo} or {@code logo@example.com}, without angle brackets or {@code cid:}. The
+   * API requires IDs of 1 to 78 characters, unique within the email.
+   *
+   * @param contentId the inline content ID, or null to remove it
+   * @return a new attachment
+   */
+  public Attachment withContentId(String contentId) {
+    return new Attachment(
+        kind, filename, contentType, content, path, stream, url, urlDerivedFilename, contentId);
   }
 
   /**
@@ -256,6 +272,11 @@ public final class Attachment {
    */
   public Optional<String> contentType() {
     return Optional.ofNullable(contentType);
+  }
+
+  /** The bare inline content ID, if set. */
+  public Optional<String> contentId() {
+    return Optional.ofNullable(contentId);
   }
 
   /**
@@ -277,6 +298,9 @@ public final class Attachment {
     out.put("content", content);
     if (contentType != null) {
       out.put("content_type", contentType);
+    }
+    if (contentId != null) {
+      out.put("content_id", contentId);
     }
     return out;
   }
@@ -622,7 +646,8 @@ public final class Attachment {
         null,
         null,
         null,
-        urlDerivedFilename);
+        urlDerivedFilename,
+        contentId);
   }
 
   private Attachment withDownloadedContent(
@@ -640,7 +665,8 @@ public final class Attachment {
         null,
         null,
         null,
-        urlDerivedFilename);
+        urlDerivedFilename,
+        contentId);
   }
 
   private RuntimeException readError(Throwable error, Duration timeout) {

@@ -239,6 +239,20 @@ SendEmailParams.builder()
     .build();
 ```
 
+For inline images, give each attachment a unique bare ID of 1 to 78 characters, such as `logo` or
+`logo@example.com`. Omit angle brackets and use the `cid:` prefix only in the HTML. The API validates the ID.
+Sent attachment metadata exposes it through `contentId()`, which is empty for ordinary attachments.
+
+```java
+SendEmailParams.builder()
+    .from("sender@example.com")
+    .to("amira@example.com")
+    .subject("Welcome")
+    .html("<img src='cid:logo' alt='Logo'>")
+    .attachment(Attachment.fromPath(Path.of("logo.png")).withContentType("image/png").withContentId("logo"))
+    .build();
+```
+
 Files, streams and URLs are read when the email is sent, within the call's timeout and cancellation, and sent
 base64-encoded. A URL download follows up to 10 redirects, each checked before it is requested: to http or https only,
 never from https to http. A file that cannot be read, a URL that does not answer 2xx, a redirect that breaks those rules
