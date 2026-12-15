@@ -7,6 +7,7 @@ import dev.isent.IsentObject;
 import dev.isent.internal.Values;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /** An event the API accepted, with the automation runs it started. */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -23,16 +24,21 @@ public final class EventAccepted extends IsentObject {
   @JsonProperty("runs")
   private final List<AutomationRun> runs;
 
+  @JsonProperty("limit_reached")
+  private final Boolean limitReached;
+
   @JsonCreator
   EventAccepted(
       @JsonProperty("object") String object,
       @JsonProperty("event") String event,
       @JsonProperty("contact_id") String contactId,
-      @JsonProperty("runs") List<AutomationRun> runs) {
+      @JsonProperty("runs") List<AutomationRun> runs,
+      @JsonProperty("limit_reached") Boolean limitReached) {
     this.object = object;
     this.event = event;
     this.contactId = contactId;
     this.runs = Values.list(runs);
+    this.limitReached = limitReached;
   }
 
   /**
@@ -71,6 +77,15 @@ public final class EventAccepted extends IsentObject {
     return runs;
   }
 
+  /**
+   * Whether the monthly allowance blocked additional matching runs.
+   *
+   * @return the flag, empty when absent
+   */
+  public Optional<Boolean> limitReached() {
+    return Optional.ofNullable(limitReached);
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -83,12 +98,13 @@ public final class EventAccepted extends IsentObject {
     return Objects.equals(object, that.object)
         && Objects.equals(event, that.event)
         && Objects.equals(contactId, that.contactId)
-        && Objects.equals(runs, that.runs);
+        && Objects.equals(runs, that.runs)
+        && Objects.equals(limitReached, that.limitReached);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(object, event, contactId, runs);
+    return Objects.hash(object, event, contactId, runs, limitReached);
   }
 
   @Override
@@ -101,6 +117,8 @@ public final class EventAccepted extends IsentObject {
         + contactId
         + ", runs="
         + runs
+        + ", limitReached="
+        + limitReached
         + "}";
   }
 }

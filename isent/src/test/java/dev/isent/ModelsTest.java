@@ -11,12 +11,23 @@ import dev.isent.models.Domain;
 import dev.isent.models.DomainStatus;
 import dev.isent.models.EmailDetail;
 import dev.isent.models.EmailStatus;
+import dev.isent.models.EventAccepted;
 import dev.isent.models.Webhook;
 import dev.isent.models.WebhookWithSecret;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ModelsTest {
+  @Test
+  void partialEventAcceptancePreservesStartedRuns() throws Exception {
+    String json =
+        "{\"object\":\"event\",\"event\":\"order.paid\",\"contact_id\":\"con_1\",\"limit_reached\":true,"
+            + "\"runs\":[{\"object\":\"automation_run\",\"id\":\"run_1\",\"automation_id\":\"au_1\",\"status\":\"running\"}]}";
+    EventAccepted event = Json.mapper().readValue(json, EventAccepted.class);
+    assertThat(event.limitReached()).contains(true);
+    assertThat(event.runs().get(0).id()).isEqualTo("run_1");
+  }
+
   @Test
   void secretsAreRedactedInToStringButReachable() throws Exception {
     try (StubServer server = new StubServer()) {
