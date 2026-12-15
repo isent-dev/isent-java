@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.isent.internal.Json;
+import dev.isent.models.EmailAttachment;
 import dev.isent.models.SendEmailParams;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -86,6 +87,58 @@ class AttachmentTest {
     assertThat(sent.get(4).get("content").asText()).isEqualTo(b64("raw"));
     // The caller's params are not changed.
     assertThat(params.attachments().get(1).content()).isEmpty();
+  }
+
+  @Test
+  void inlineContentIdsSurviveOverridesAndDeferredReads(@TempDir Path dir) throws Exception {
+    Attachment original = Attachment.fromBytes("image.png", new byte[] {1, 2});
+    Attachment inline =
+        original
+            .withContentId("logo@example.com")
+            .withFilename("logo.png")
+            .withContentType("image/png");
+    assertThat(original.contentId()).isEmpty();
+    assertThat(inline.contentId()).contains("logo@example.com");
+    assertThat(inline.withContentId(null).wire()).doesNotContainKey("content_id");
+
+    Path file = Files.write(dir.resolve("file.png"), new byte[] {3});
+    SendEmailParams params =
+        SendEmailParams.builder()
+            .to("recipient@example.com")
+            .html("<img src='cid:logo@example.com'>")
+            .attachment(inline)
+            .attachment(Attachment.fromPath(file).withContentId("local"))
+            .attachment(
+                Attachment.fromStream("stream.png", new ByteArrayInputStream(new byte[] {4}))
+                    .withContentId("stream"))
+            .attachment(
+                Attachment.fromUrl(server.url() + "/files/logo.pdf").withContentId("remote"))
+            .attachment(Attachment.fromBase64("base64.png", b64("data")).withContentId("base64"))
+            .build();
+    server.client().async().emails().send(params).get();
+    JsonNode sent = sentAttachments();
+    assertThat(sent)
+        .extracting(a -> a.get("content_id").asText())
+        .containsExactly("logo@example.com", "local", "stream", "remote", "base64");
+    assertThat(sent.get(0).get("filename").asText()).isEqualTo("logo.png");
+    assertThat(sent.get(0).get("content_type").asText()).isEqualTo("image/png");
+    assertThat(sent.get(3).get("content_type").asText()).isEqualTo("application/pdf");
+  }
+
+  @Test
+  void sentMetadataPreservesContentTypeWithAndWithoutInlineId() throws Exception {
+    String fields = "\"filename\":\"logo.png\",\"contentType\":\"image/png\",\"size\":5";
+    String legacy = "{" + fields + "}";
+    String inline = "{" + fields + ",\"content_id\":\"logo\"}";
+    server.enqueue(json(200, "{\"id\":\"em_1\",\"attachments\":[" + legacy + "," + inline + "]}"));
+    java.util.List<EmailAttachment> files = server.client().emails().get("em_1").attachments();
+    assertThat(files.get(0).contentId()).isEmpty();
+    assertThat(files.get(1).contentId()).contains("logo");
+    assertThat(files.get(1).contentType()).isEqualTo("image/png");
+    assertThat(files.get(0)).isNotEqualTo(files.get(1));
+    assertThat(Json.mapper().valueToTree(files.get(0)).has("content_id")).isFalse();
+    assertThat(Json.mapper().valueToTree(files.get(1)).get("content_id").asText())
+        .isEqualTo("logo");
   }
 
   @Test
