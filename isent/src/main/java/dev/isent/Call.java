@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /** One API operation, as the services describe it to {@link HttpCore}. */
 final class Call<T> {
@@ -19,6 +20,7 @@ final class Call<T> {
   Object query;
   Object body;
   boolean idempotent;
+  Function<byte[], T> binaryDecoder;
 
   /** Builds the body when the call runs (reading attachments), within the call's timeout. */
   BiFunction<HttpClient, Duration, CompletableFuture<?>> prepare;
@@ -31,6 +33,12 @@ final class Call<T> {
 
   static <T> Call<T> get(String path, Class<T> type) {
     return new Call<>("GET", path, Json.mapper().constructType(type));
+  }
+
+  static Call<AttachmentDownload> download(String path) {
+    Call<AttachmentDownload> call = get(path, AttachmentDownload.class);
+    call.binaryDecoder = AttachmentDownload::new;
+    return call;
   }
 
   static <T> Call<Page<T>> list(String path, Class<T> item) {

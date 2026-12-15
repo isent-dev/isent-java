@@ -214,7 +214,8 @@ final class HttpCore {
       }
       retryable = "GET".equals(call.method) || idempotencyKey != null;
 
-      builder.setHeader("accept", "application/json");
+      builder.setHeader(
+          "accept", call.binaryDecoder == null ? "application/json" : "application/octet-stream");
       builder.setHeader("user-agent", userAgent);
       for (Map.Entry<String, String> header : headers.entrySet()) {
         String name = header.getKey().toLowerCase(Locale.ROOT);
@@ -372,6 +373,15 @@ final class HttpCore {
     }
 
     private T decode(byte[] bytes, ResponseInfo info) {
+      T value =
+          call.binaryDecoder == null ? decodeJson(bytes, info) : call.binaryDecoder.apply(bytes);
+      if (value instanceof IsentObject) {
+        ((IsentObject) value).attach(info);
+      }
+      return value;
+    }
+
+    private T decodeJson(byte[] bytes, ResponseInfo info) {
       JsonNode tree;
       try {
         tree = parse(bytes);
@@ -381,17 +391,12 @@ final class HttpCore {
       if (tree == null || tree.isNull() || tree.isMissingNode()) {
         throw unknown(info, "The API answered " + info.statusCode() + " without a body.", null);
       }
-      T value;
       try {
-        value = mapper.readerFor(call.type).readValue(tree);
+        return mapper.readerFor(call.type).readValue(tree);
       } catch (IOException | IllegalArgumentException e) {
         throw unknown(
             info, "The API answered with a body this SDK cannot read: " + e.getMessage(), e);
       }
-      if (value instanceof IsentObject) {
-        ((IsentObject) value).attach(info);
-      }
-      return value;
     }
 
     private JsonNode parse(byte[] bytes) {

@@ -44,6 +44,7 @@ public final class IsentClient {
 
   private final IsentAsyncClient async;
   private final EmailService emails;
+  private final ReceivedEmailService receivedEmails;
   private final DomainService domains;
   private final ApiKeyService apiKeys;
   private final ContactService contacts;
@@ -58,6 +59,7 @@ public final class IsentClient {
   private IsentClient(HttpCore core) {
     this.async = new IsentAsyncClient(core);
     this.emails = new EmailService(async.emails());
+    this.receivedEmails = new ReceivedEmailService(async.receivedEmails());
     this.domains = new DomainService(async.domains());
     this.apiKeys = new ApiKeyService(async.apiKeys());
     this.contacts = new ContactService(async.contacts());
@@ -106,6 +108,11 @@ public final class IsentClient {
    */
   public EmailService emails() {
     return emails;
+  }
+
+  /** Incoming messages and their attachments. */
+  public ReceivedEmailService receivedEmails() {
+    return receivedEmails;
   }
 
   /**

@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.isent.internal.Json;
+import dev.isent.models.SandboxEventType;
+import dev.isent.models.SimulateEmailParams;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.time.Instant;
@@ -66,6 +68,13 @@ class ParamsWireTest {
   void unsetEmptyAndNull(String label, Class<?> type, JsonNode body, String property, Method setter)
       throws Exception {
     Map<String, Object> required = requiredFields(type, body, property);
+    // The sandbox requires one body. Exercise each setter independently with the other body set.
+    if (type == SimulateEmailParams.class) {
+      if (!property.equals("event")) {
+        required.put("event", SandboxEventType.DELIVERED);
+      }
+      required.put(property.equals("text") ? "html" : "text", "Hi");
+    }
     Class<?> parameter = setter.getParameterTypes()[0];
     Object empty = emptyValue(parameter);
 
@@ -128,7 +137,8 @@ class ParamsWireTest {
     Object builder = type.getMethod("builder").invoke(null);
     Class<?> builderClass = builderClass(type);
     for (Map.Entry<String, Object> field : required.entrySet()) {
-      Class<?> argType = field.getValue() instanceof List ? Collection.class : String.class;
+      Class<?> argType =
+          field.getValue() instanceof List ? Collection.class : field.getValue().getClass();
       Method method = findSetter(builderClass, Spec.camel(field.getKey()), argType);
       method.invoke(builder, field.getValue());
     }
