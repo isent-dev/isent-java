@@ -1,8 +1,8 @@
 [versions]
-jackson = "2.23.0"
+jackson = "2.23.1"
 junit = "5.14.5"
 assertj = "3.27.7"
-spring-boot = "4.2.0"
+spring-boot = "4.2.1"
 
 [libraries]
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
